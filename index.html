@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D-Like Galaxy Collision Simulation</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #020208;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            display: block;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #ffffff;
+            text-shadow: 0 0 10px rgba(0,255,255,0.5);
+            pointer-events: none;
+        }
+        h1 { margin: 0 0 5px 0; font-size: 20px; letter-spacing: 2px; color: #00f3ff; }
+        p { margin: 0; font-size: 12px; color: #8a8ab0; }
+    </style>
+</head>
+<body>
+    <div id="ui-overlay">
+        <h1>GALAXY COLLISION SIMULATOR</h1>
+        <p>Physics: N-Body Core Gravity (Modified Keplerian Orbit)</p>
+    </div>
+    <canvas id="spaceCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('spaceCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- SIMULATION PHYSICS SETUP ---
+        const G = 2.0;            // Gravitational Constant
+        const softening = 25;     // Prevents stars from getting slingshot into infinity
+        const dt = 0.3;           // Time step
+        let time = 0;
+
+        // Galaxy Centers (Heavy mass cores acting on each other and stars)
+        let core1 = { x: -250, y: 50, z: 0, vx: 1.8, vy: -0.5, vz: -0.2, mass: 12000, color: '#00f3ff' };
+        let core2 = { x: 250, y: -50, z: -50, vx: -1.8, vy: 0.5, vz: 0.2, mass: 6000, color: '#ff00bb' };
+
+        class Star {
+            constructor(core, radius, color) {
+                let angle = Math.random() * Math.PI * 2;
+                // Position relative to its host galaxy core
+                this.rx = radius * Math.cos(angle);
+                this.ry = radius * Math.sin(angle);
+                this.rz = (Math.random() - 0.5) * (radius * 0.1); // Slight thickness
+
+                // Global coordinates
+                this.x = core.x + this.rx;
+                this.y = core.y + this.ry;
+                this.z = core.z + this.rz;
+
+                // Orbital velocity magnitude around core: v = sqrt(G*M/r)
+                let vMag = Math.sqrt((G * core.mass) / (radius + softening));
+                
+                // Absolute velocities (Core velocity + orbital tangential velocity)
+                this.vx = core.vx - vMag * Math.sin(angle);
+                this.vy = core.vy + vMag * Math.cos(angle);
+                this.vz = core.vz;
+
+                this.color = color;
+                this.size = Math.random() * 1.2 + 0.6;
+            }
+
+            update() {
+                // Gravity pulling from Core 1
+                let dx1 = core1.x - this.x;
+                let dy1 = core1.y - this.y;
+                let dz1 = core1.z - this.z;
+                let distSq1 = dx1*dx1 + dy1*dy1 + dz1*dz1 + softening*softening;
+                let dist1 = Math.sqrt(distSq1);
+                let f1 = (G * core1.mass) / distSq1;
+
+                // Gravity pulling from Core 2
+                let dx2 = core2.x - this.x;
+                let dy2 = core2.y - this.y;
+                let dz2 = core2.z - this.z;
+                let distSq2 = dx2*dx2 + dy2*dy2 + dz2*dz2 + softening*softening;
+                let dist2 = Math.sqrt(distSq2);
+                let f2 = (G * core2.mass) / distSq2;
+
+                // Update velocities based on acceleration vectors
+                this.vx += (f1 * dx1 / dist1 + f2 * dx2 / dist2) * dt;
+                this.vy += (f1 * dy1 / dist1 + f2 * dy2 / dist2) * dt;
+                this.vz += (f1 * dz1 / dist1 + f2 * dz2 / dist2) * dt;
+
+                // Step position forward
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+                this.z += this.vz * dt;
+            }
+
+            project(angleX, angleY) {
+                // Rotate points in 3D space mathematically to simulate a spinning camera
+                let radX = angleX;
+                let radY = angleY;
+
+                // Rotate around Y-axis
+                let x1 = this.x * Math.cos(radY) - this.z * Math.sin(radY);
+                let z1 = this.x * Math.sin(radY) + this.z * Math.cos(radY);
+
+                // Rotate around X-axis
+                let y2 = this.y * Math.cos(radX) - z1 * Math.sin(radX);
+                let z2 = this.y * Math.sin(radX) + z1 * Math.cos(radX);
+
+                // Project 3D coordinates onto a 2D screen screen (Perspective)
+                let zoom = 600; 
+                let perspective = zoom / (zoom + z2);
+                
+                let screenX = (canvas.width / 2) + x1 * perspective;
+                let screenY = (canvas.height / 2) + y2 * perspective;
+
+                return { x: screenX, y: screenY, size: this.size * perspective * 1.5, visible: z2 > -zoom };
+            }
+        }
+
+        // Generate the galaxies
+        const stars = [];
+        // Galaxy 1 (Cyan - Larger)
+        for (let i = 0; i < 900; i++) {
+            stars.push(new Star(core1, Math.random() * 140 + 15, '#00f3ff'));
+        }
+        // Galaxy 2 (Magenta - Smaller)
+        for (let i = 0; i < 500; i++) {
+            stars.push(new Star(core2, Math.random() * 80 + 10, '#ff00bb'));
+        }
+
+        // --- ANIMATION ROUTINE ---
+        function frame() {
+            // Faint background alpha creates smooth cinematic neon motion trails
+            ctx.fillStyle = 'rgba(2, 2, 8, 0.15)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Calculate mutual gravity interaction between the two heavy Cores
+            let cDx = core2.x - core1.x;
+            let cDy = core2.y - core1.y;
+            let cDz = core2.z - core1.z;
+            let cDistSq = cDx*cDx + cDy*cDy + cDz*cDz + softening*softening;
+            let cDist = Math.sqrt(cDistSq);
+
+            let fOn1 = (G * core2.mass) / cDistSq;
+            let fOn2 = (G * core1.mass) / cDistSq;
+
+            core1.vx += (fOn1 * cDx / cDist) * dt;
+            core1.vy += (fOn1 * cDy / cDist) * dt;
+            core1.vz += (fOn1 * cDz / cDist) * dt;
+
+            core2.vx -= (fOn2 * cDx / cDist) * dt;
+            core2.vy -= (fOn2 * cDy / cDist) * dt;
+            core2.vz -= (fOn2 * cDz / cDist) * dt;
+
+            core1.x += core1.vx * dt; core1.y += core1.vy * dt; core1.z += core1.vz * dt;
+            core2.x += core2.vx * dt; core2.y += core2.vy * dt; core2.z += core2.vz * dt;
+
+            // Camera angles slowly changing over time for a full 3D rotation effect
+            time += 0.002;
+            let camAngleX = 0.5 + Math.sin(time * 0.5) * 0.2; // slight tilt up/down
+            let camAngleY = time;                            // full rotation around
+
+            // Draw and update stars
+            stars.forEach(star => {
+                star.update();
+                let pt = star.project(camAngleX, camAngleY);
+                if (pt.visible) {
+                    ctx.fillStyle = star.color;
+                    ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
+                }
+            });
+
+            requestAnimationFrame(frame);
+        }
+
+        frame();
+    </script>
+</body>
+</html>m
